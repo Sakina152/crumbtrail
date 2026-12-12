@@ -44,4 +44,7 @@ export const shortName = (name = '') =>
   name
     .replace(/^(Recipe|Label artwork):\s*/i, '')
     .replace(/^SKU\s*\d+\s*[—-]\s*/i, '')
-    .replace(/\s*\((R-\d+|v\d+)\)$/i, '');
+    .replace(/\s*\((R-\d+|v\d+)\)$/i, '')
+    .replace(/^Packaging run\s*/i, 'Run ')
+    .replace(/\s+—\s+/, ' · ')
+    .replace(/week\s*/i, 'wk ');

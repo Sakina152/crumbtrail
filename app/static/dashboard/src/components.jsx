@@ -196,7 +196,7 @@ export const Flow = ({ nodes, edges, ingredients, selected, onSelect }) => {
           const mid = (x1 + x2) / 2;
           const hot = lit && lit.set.has(f) && lit.set.has(t);
           const target = byKey[t];
-          const bad = target && (target.blocking || target.blocked || target.suspect);
+          const bad = target && (target.blocking || target.blocked);
           const cls = lit ? (hot ? `edge hot${bad ? ' bad' : ''}` : 'edge dim') : 'edge';
           return <path key={i} className={cls} d={`M${x1} ${y1} C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}`} />;
         })}
@@ -229,7 +229,7 @@ export const Flow = ({ nodes, edges, ingredients, selected, onSelect }) => {
                 </text>
               )}
               <text className="n" x="10" y="35">
-                {clip(n.kind === 'ingredient' ? n.short.split(' — ')[0] : n.short)}
+                {clip(n.kind === 'ingredient' ? n.short.split(' — ')[0] : n.kind === 'release' ? shortName(n.name) : n.short)}
               </text>
             </g>
           );

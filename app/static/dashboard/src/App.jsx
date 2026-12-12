@@ -32,55 +32,81 @@ const Logo = ({ size = 30 }) => (
 // Overview
 // ---------------------------------------------------------------------------
 
-const Gate = ({ r, busy, onOpen, onEvidence }) => (
-  <div className={`card gate${r.ready ? '' : ' bad'}`}>
-    <div className="gate-head">
+const Gate = ({ r, busy, onOpen, onEvidence }) => {
+  const [showAll, setShowAll] = useState(false);
+  // One row per item: critical label problems first, then items to re-verify.
+  const byKey = new Map();
+  for (const b of r.blockers) {
+    const prev = byKey.get(b.key);
+    if (!prev || b.severity === 'critical') byKey.set(b.key, b);
+  }
+  const critical = [...byKey.values()].filter((b) => b.severity === 'critical');
+  const review = [...byKey.values()].filter((b) => b.severity !== 'critical');
+  const visibleReview = showAll ? review : review.slice(0, critical.length ? 0 : 3);
+  const Row = ({ b }) => (
+    <div className={`blocker ${b.severity}`}>
+      <span className="sev" />
       <div>
-        <div className="eyebrow"><Key k={r.key} /> · Packaging run</div>
-        <h3 style={{ fontSize: 17, marginTop: 2 }}>{r.name}</h3>
+        <div className="who"><Key k={b.key} /> · {KIND_TITLES[b.kind]} · {b.severity === 'critical' ? 'Critical' : 'Review'}</div>
+        <div className="msg">{b.message}</div>
       </div>
-      {r.ready ? <span className="chip ok">● Ready to ship</span> : <span className="chip bad">● Blocked · {r.blockers.length}</span>}
+      <button className="btn small" disabled={busy} onClick={() => onOpen(b.key)}>
+        {b.severity === 'critical' ? 'Fix label' : 'Review'}
+      </button>
     </div>
-    <div className="gate-meta">
-      <span>
-        Products:{' '}
-        {r.products.length
-          ? r.products.map((p, i) => (
-              <React.Fragment key={p}>
-                {i > 0 && ', '}
-                <Key k={p} />
-              </React.Fragment>
-            ))
-          : 'none linked'}
-      </span>
-      <span>{r.scopeSize} upstream items checked</span>
-    </div>
-    <div className="row" style={{ gap: 6 }}>
-      <Allergens profile={r.allergens} />
-    </div>
-    {r.blockers.length > 0 && (
-      <div className="blockers">
-        {r.blockers.map((b, i) => (
-          <div key={i} className={`blocker ${b.severity}`}>
-            <span className="sev" />
-            <div>
-              <div className="who"><Key k={b.key} /> · {KIND_TITLES[b.kind]} · {b.severity === 'critical' ? 'Critical' : 'Review'}</div>
-              <div className="msg">{b.message}</div>
-            </div>
-            <button className="btn small" disabled={busy} onClick={() => onOpen(b.key)}>
-              {b.severity === 'critical' ? 'Fix label' : 'Review'}
+  );
+  return (
+    <div className={`card gate${r.ready ? '' : ' bad'}`}>
+      <div className="gate-head">
+        <div>
+          <div className="eyebrow"><Key k={r.key} /> · Packaging run</div>
+          <h3 style={{ fontSize: 17, marginTop: 2 }}>{r.name}</h3>
+        </div>
+        {r.ready ? (
+          <span className="chip ok">● Ready to ship</span>
+        ) : (
+          <span className="chip bad">{`● Blocked · ${critical.length} critical · ${review.length} to review`}</span>
+        )}
+      </div>
+      <div className="gate-meta">
+        <span>
+          Products:{' '}
+          {r.products.length
+            ? r.products.map((p, i) => (
+                <React.Fragment key={p}>
+                  {i > 0 && ', '}
+                  <Key k={p} />
+                </React.Fragment>
+              ))
+            : 'none linked'}
+        </span>
+        <span>{r.scopeSize} upstream items checked</span>
+      </div>
+      <div className="row" style={{ gap: 6 }}>
+        <Allergens profile={r.allergens} />
+      </div>
+      {byKey.size > 0 && (
+        <div className="blockers">
+          {critical.map((b) => <Row key={b.key} b={b} />)}
+          {visibleReview.map((b) => <Row key={b.key} b={b} />)}
+          {review.length > visibleReview.length && (
+            <button className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={() => setShowAll(true)}>
+              {`Show ${review.length - visibleReview.length} more item(s) to re-verify ▾`}
             </button>
-          </div>
-        ))}
-      </div>
-    )}
-    {r.ready && (
-      <div className="mt">
-        <button className="btn small" disabled={busy} onClick={() => onEvidence(r.key)}>Post release evidence to Jira</button>
-      </div>
-    )}
-  </div>
-);
+          )}
+          {showAll && review.length > 3 && (
+            <button className="btn ghost small" style={{ alignSelf: 'flex-start' }} onClick={() => setShowAll(false)}>Show less ▴</button>
+          )}
+        </div>
+      )}
+      {r.ready && (
+        <div className="mt">
+          <button className="btn small" disabled={busy} onClick={() => onEvidence(r.key)}>Post release evidence to Jira</button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const Overview = ({ view, busy, onOpen, onEvidence, go }) => {
   const blocked = view.releases.filter((r) => !r.ready);
@@ -214,7 +240,7 @@ const WhatIf = ({ view, onOpen }) => {
               </div>
             </div>
           </div>
-          <p className="muted small mt">{`Simulated: ${res.ingredient.name} — ${res.change}. Nothing was changed in Jira.`}</p>
+          <p className="muted small mt">{`Simulated: ${res.ingredient.name} — ${res.change}. Nothing was changed in Jira. Runs that are already blocked are not counted again.`}</p>
         </>
       )}
     </>
