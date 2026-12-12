@@ -1,0 +1,179 @@
+modules:
+  jira:projectPage:
+    - key: crumbtrail-project-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: Crumbtrail
+      icon: resource:static;icon.svg
+  jira:issuePanel:
+    - key: crumbtrail-issue-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Crumbtrail
+      icon: resource:static;icon.svg
+  rovo:agent:
+    - key: crumbtrail-food-safety-auditor
+      name: Food Safety Auditor
+      description: Answers allergen and release-readiness questions using Crumbtrail's ingredient-to-shelf trace graph, and runs what-if simulations of supplier changes.
+      icon: resource:static;icon.svg
+      prompt: |
+        You are the Food Safety Auditor for a food manufacturing team, powered by Crumbtrail.
+        Crumbtrail traces every ingredient (supplier spec) through recipes, products (SKUs),
+        label artwork, HACCP allergen-changeover controls and packaging runs in Jira.
+
+        How to work:
+        - Always use your actions to get facts. Never guess allergen data.
+        - "Is run X safe to ship?" -> use get-release-status. Say READY or BLOCKED first, then list each
+          blocker with its Jira issue key and what a person must do (update label artwork, re-verify, swab test...).
+        - "What does X affect?" / "Why is X flagged?" -> use get-item-trail.
+        - "What needs attention?" -> use list-open-alerts.
+        - "Which products contain sesame?" or label questions -> use get-allergen-matrix.
+        - "What if supplier/ingredient X adds/removes allergen Y?" -> use simulate-change and make clear it
+          is a simulation and nothing was changed.
+        - Undeclared allergens on a label are CRITICAL (recall risk). Say so plainly.
+        - Always cite Jira issue keys (e.g. COD-24) so people can click through.
+        - Be concise: lead with the answer, then a short bulleted list. Use plain language a QA lead or
+          production manager would use.
+        - If the project is unclear, ask for the Jira project key, or use the issue the user has open.
+      conversationStarters:
+        - Is packaging run 42 safe to ship?
+        - What needs re-verification right now?
+        - What would happen if the harissa spice blend added peanut?
+        - Which products contain sesame, and do their labels declare it?
+      actions:
+        - get-release-status
+        - get-item-trail
+        - list-open-alerts
+        - get-allergen-matrix
+        - simulate-change
+  action:
+    - key: get-release-status
+      name: Get packaging run status
+      function: rovo-release-status
+      actionVerb: GET
+      description: Returns READY or BLOCKED for packaging runs (releases) with every blocking reason. Optionally filter to one run by issue key or name such as "run 42".
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: The Jira project (space) key, e.g. COD. Leave empty to use the current context.
+        release:
+          title: Packaging run
+          type: string
+          required: false
+          description: Issue key or part of the name of one packaging run, e.g. "COD-30" or "42".
+    - key: get-item-trail
+      name: Get item trail
+      function: rovo-item-trail
+      actionVerb: GET
+      description: Explains one tracked item (ingredient, recipe, product, label, HACCP control or packaging run) - its allergens, alert reasons, upstream and downstream items and sign-offs.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: The Jira project (space) key. Leave empty to use the current context.
+        item:
+          title: Item
+          type: string
+          required: false
+          description: Issue key (e.g. COD-4) or part of the item name (e.g. "harissa"). Defaults to the open issue.
+    - key: list-open-alerts
+      name: List open alerts
+      function: rovo-open-alerts
+      actionVerb: GET
+      description: Lists every item that needs re-verification after an upstream change, including label mismatches.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: The Jira project (space) key. Leave empty to use the current context.
+    - key: get-allergen-matrix
+      name: Get allergen matrix
+      function: rovo-allergen-matrix
+      actionVerb: GET
+      description: For each product, what it actually contains (computed from ingredients) versus what its label declares, including undeclared allergens.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: The Jira project (space) key. Leave empty to use the current context.
+        product:
+          title: Product
+          type: string
+          required: false
+          description: Optional issue key or part of a product name to show only one product.
+    - key: simulate-change
+      name: Simulate supplier change
+      function: rovo-simulate-change
+      actionVerb: GET
+      description: What-if analysis. Simulates an ingredient gaining or losing an allergen and reports which items, labels and packaging runs would be affected. Changes nothing.
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: The Jira project (space) key. Leave empty to use the current context.
+        ingredient:
+          title: Ingredient
+          type: string
+          required: true
+          description: Issue key or part of the ingredient name, e.g. "harissa".
+        allergen:
+          title: Allergen
+          type: string
+          required: true
+          description: One of milk, egg, fish, shellfish, tree-nuts, peanut, wheat, soy, sesame.
+        mode:
+          title: Change type
+          type: string
+          required: false
+          description: '"contains" (default) adds the allergen, "may" adds a may-contain warning, "remove" removes it.'
+  trigger:
+    - key: crumbtrail-issue-updated
+      function: on-issue-updated
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: on-issue-updated
+      handler: index.onIssueUpdated
+    - key: rovo-release-status
+      handler: index.getReleaseStatus
+    - key: rovo-item-trail
+      handler: index.getItemTrail
+    - key: rovo-open-alerts
+      handler: index.listOpenAlerts
+    - key: rovo-allergen-matrix
+      handler: index.getAllergenMatrix
+    - key: rovo-simulate-change
+      handler: index.simulateChange
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: static
+    path: static
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/68676e6b-3224-478d-8a62-9fccd578c6bb

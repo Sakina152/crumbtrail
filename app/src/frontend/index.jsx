@@ -1,0 +1,549 @@
+/**
+ * Crumbtrail project page (Jira > project > "Crumbtrail" tab).
+ *
+ * Tabs:
+ *  - Release gates : is each packaging run safe to ship? (READY / BLOCKED + why)
+ *  - Alerts        : every item that needs re-verification after a change
+ *  - Allergen matrix: what each product really contains vs. what its label says
+ *  - Follow the crumbs: pick an ingredient and see its whole downstream trail
+ *  - Activity      : audit log
+ *  - Guided demo   : one-click supplier change for the sample factory
+ */
+import React, { useEffect, useState, useCallback } from 'react';
+import ForgeReconciler, {
+  Box,
+  Stack,
+  Inline,
+  Heading,
+  Text,
+  Strong,
+  Button,
+  ButtonGroup,
+  Lozenge,
+  Badge,
+  SectionMessage,
+  Spinner,
+  Tabs,
+  TabList,
+  Tab,
+  TabPanel,
+  DynamicTable,
+  Select,
+  User,
+  List,
+  ListItem,
+  Tooltip,
+  xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+import {
+  ALLERGENS,
+  ALLERGEN_NAMES,
+  KIND_TITLES,
+  IssueLink,
+  KindLozenge,
+  AllergenTags,
+  ItemStatus,
+  cardStyle,
+  dangerCardStyle,
+  okCardStyle,
+  indentStyles,
+  timeAgo,
+} from './common';
+
+const heroStyle = xcss({
+  padding: 'space.300',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'color.background.accent.orange.subtlest',
+});
+
+// ---------------------------------------------------------------------------
+// Release gates
+// ---------------------------------------------------------------------------
+
+const ReleaseCard = ({ release, busy, onReverify, onEvidence }) => (
+  <Box xcss={release.ready ? okCardStyle : dangerCardStyle}>
+    <Stack space="space.150">
+      <Inline spread="space-between" alignBlock="center" shouldWrap>
+        <Inline space="space.100" alignBlock="center">
+          <IssueLink issueKey={release.key} />
+          <Heading size="small">{release.name}</Heading>
+        </Inline>
+        {release.ready ? (
+          <Lozenge appearance="success" isBold>READY TO SHIP</Lozenge>
+        ) : (
+          <Lozenge appearance="removed" isBold>{`BLOCKED · ${release.blockers.length}`}</Lozenge>
+        )}
+      </Inline>
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Text>Products:</Text>
+        {release.products.map((p) => (
+          <IssueLink key={p} issueKey={p} />
+        ))}
+        <Text color="color.text.subtlest">{`· ${release.scopeSize} upstream items checked`}</Text>
+      </Inline>
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Text>Allergens on this run:</Text>
+        <AllergenTags profile={release.allergens} />
+      </Inline>
+      {release.blockers.length > 0 && (
+        <Stack space="space.100">
+          {release.blockers.map((b, i) => (
+            <Box key={`${b.key}-${i}`} xcss={cardStyle}>
+              <Inline spread="space-between" alignBlock="center" shouldWrap space="space.100">
+                <Stack space="space.050">
+                  <Inline space="space.100" alignBlock="center">
+                    <IssueLink issueKey={b.key} />
+                    <KindLozenge kind={b.kind} />
+                    {b.severity === 'critical' ? (
+                      <Lozenge appearance="removed" isBold>Critical</Lozenge>
+                    ) : (
+                      <Lozenge appearance="moved">Review</Lozenge>
+                    )}
+                  </Inline>
+                  <Text>{b.message}</Text>
+                </Stack>
+                {b.severity === 'review' && (
+                  <Button isDisabled={busy} onClick={() => onReverify(b.key)}>
+                    Re-verify
+                  </Button>
+                )}
+                {b.severity === 'critical' && (
+                  <Text color="color.text.danger">Update the label artwork first</Text>
+                )}
+              </Inline>
+            </Box>
+          ))}
+        </Stack>
+      )}
+      {release.ready && (
+        <Inline>
+          <Button appearance="subtle" isDisabled={busy} onClick={() => onEvidence(release.key)}>
+            Post release evidence to Jira
+          </Button>
+        </Inline>
+      )}
+    </Stack>
+  </Box>
+);
+
+// ---------------------------------------------------------------------------
+// Allergen matrix
+// ---------------------------------------------------------------------------
+
+const MatrixCell = ({ status }) => {
+  switch (status) {
+    case 'contains':
+      return <Lozenge appearance="inprogress">Contains</Lozenge>;
+    case 'may':
+      return <Lozenge appearance="moved">May</Lozenge>;
+    case 'undeclared':
+      return (
+        <Tooltip content="Product contains it but the label does not declare it">
+          <Lozenge appearance="removed" isBold>Undeclared</Lozenge>
+        </Tooltip>
+      );
+    case 'undeclared-may':
+      return (
+        <Tooltip content="Precautionary statement missing from the label">
+          <Lozenge appearance="removed">No warning</Lozenge>
+        </Tooltip>
+      );
+    case 'over':
+      return (
+        <Tooltip content="Label declares it, but the product no longer contains it">
+          <Lozenge>Over-declared</Lozenge>
+        </Tooltip>
+      );
+    default:
+      return <Text color="color.text.subtlest">–</Text>;
+  }
+};
+
+const AllergenMatrix = ({ matrix }) => {
+  const head = {
+    cells: [
+      { key: 'product', content: 'Product' },
+      { key: 'label', content: 'Label' },
+      ...ALLERGENS.map((a) => ({ key: a, content: ALLERGEN_NAMES[a] })),
+    ],
+  };
+  const rows = matrix.map((row) => ({
+    key: row.key,
+    cells: [
+      {
+        key: 'product',
+        content: (
+          <Stack space="space.025">
+            <IssueLink issueKey={row.key} />
+            <Text size="small">{row.name}</Text>
+          </Stack>
+        ),
+      },
+      { key: 'label', content: row.labelKey ? <IssueLink issueKey={row.labelKey} /> : <Text>none</Text> },
+      ...ALLERGENS.map((a) => ({ key: a, content: <MatrixCell status={row.cells[a]} /> })),
+    ],
+  }));
+  return (
+    <Stack space="space.150">
+      <Text>
+        Computed live from every ingredient through each recipe, compared with what each label declares.
+      </Text>
+      <DynamicTable head={head} rows={rows} />
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Follow the crumbs (trail explorer)
+// ---------------------------------------------------------------------------
+
+/** Flatten the nested trail tree into indented rows. */
+const flattenTrail = (node, out = []) => {
+  out.push(node);
+  (node.children || []).forEach((c) => flattenTrail(c, out));
+  return out;
+};
+
+const TrailExplorer = ({ ingredients, initialKey }) => {
+  const [selected, setSelected] = useState(initialKey || null);
+  const [trail, setTrail] = useState(null);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (!selected) return;
+    setTrail(null);
+    invoke('getTrail', { rootKey: selected }).then((res) => {
+      if (res?.error) setError(res.error);
+      else setTrail(res);
+    });
+  }, [selected]);
+
+  const options = ingredients.map((i) => ({ label: `${i.key} · ${i.name}`, value: i.key }));
+  return (
+    <Stack space="space.200">
+      <Text>Pick an ingredient to see everything it reaches, all the way to the packaging line.</Text>
+      <Select
+        options={options}
+        value={options.find((o) => o.value === selected)}
+        onChange={(opt) => setSelected(opt?.value)}
+        placeholder="Choose an ingredient…"
+      />
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {selected && !trail && !error && <Spinner />}
+      {trail && (
+        <Stack space="space.075">
+          {flattenTrail(trail).map((n, i) => (
+            <Box key={`${n.key}-${i}`} xcss={indentStyles[Math.min(n.depth, 5)]}>
+              <Inline space="space.100" alignBlock="center" shouldWrap>
+                <Text>{n.depth === 0 ? '●' : '└'}</Text>
+                <IssueLink issueKey={n.key} />
+                <KindLozenge kind={n.kind} />
+                <Text>{n.name}</Text>
+                <ItemStatus item={n} />
+                {n.kind !== 'label' && <AllergenTags profile={n.allergens} emptyText="" />}
+              </Inline>
+            </Box>
+          ))}
+        </Stack>
+      )}
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Main page
+// ---------------------------------------------------------------------------
+
+const App = () => {
+  const [view, setView] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+
+  /** Call a resolver that returns the full project view, with busy/error handling. */
+  const run = useCallback(async (name, payload, successNotice) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await invoke(name, payload);
+      if (res?.error) setError(res.error);
+      else {
+        setView(res);
+        if (successNotice) setNotice(typeof successNotice === 'function' ? successNotice(res) : successNotice);
+      }
+    } catch (e) {
+      setError(e.message || String(e));
+    }
+    setBusy(false);
+  }, []);
+
+  useEffect(() => {
+    run('getProjectView');
+  }, [run]);
+
+  if (!view && !error) {
+    return (
+      <Inline alignInline="center">
+        <Spinner size="large" />
+      </Inline>
+    );
+  }
+
+  const header = (
+    <Box xcss={heroStyle}>
+      <Stack space="space.100">
+        <Heading size="large">Crumbtrail</Heading>
+        <Text>
+          Every recall leaves a crumbtrail. Crumbtrail follows each ingredient change to every recipe, product,
+          label and packaging run — <Strong>before it ships</Strong>.
+        </Text>
+      </Stack>
+    </Box>
+  );
+
+  const messages = (
+    <>
+      {error && (
+        <SectionMessage appearance="error" title="Something went wrong">
+          <Text>{error}</Text>
+        </SectionMessage>
+      )}
+      {notice && (
+        <SectionMessage appearance="success">
+          <Text>{notice}</Text>
+        </SectionMessage>
+      )}
+    </>
+  );
+
+  // ---- Not set up yet: onboarding ----
+  if (!view?.setUp) {
+    return (
+      <Stack space="space.300">
+        {header}
+        {messages}
+        <Box xcss={cardStyle}>
+          <Stack space="space.200">
+            <Heading size="medium">Get started in one click</Heading>
+            <Text>
+              Load <Strong>Sunrise Foods</Strong>, a sample dips &amp; bakery plant. Crumbtrail creates about 30 regular
+              Jira work items in this space and links them into a trace graph:
+            </Text>
+            <List type="unordered">
+              <ListItem>10 supplier ingredients with allergen specs</ListItem>
+              <ListItem>5 recipes and 6 products (SKUs)</ListItem>
+              <ListItem>6 label artworks, 2 HACCP allergen-changeover controls</ListItem>
+              <ListItem>3 packaging runs ready to ship</ListItem>
+            </List>
+            <Text>
+              Allergens are plain Jira labels such as <Strong>contains-sesame</Strong> or{' '}
+              <Strong>may-contain-peanut</Strong>, so you can edit them with normal Jira tools.
+            </Text>
+            <Inline space="space.100" alignBlock="center">
+              <Button appearance="primary" isDisabled={busy} onClick={() => run('loadSample', {}, 'Sunrise Foods is loaded. Every packaging run starts green — now try the Guided demo tab.')}>
+                {busy ? 'Creating sample factory…' : 'Load sample factory'}
+              </Button>
+              {busy && <Spinner />}
+            </Inline>
+            <Text color="color.text.subtlest">
+              Prefer your own data? Open any work item and use the Crumbtrail panel to start tracking it.
+            </Text>
+          </Stack>
+        </Box>
+      </Stack>
+    );
+  }
+
+  const blocked = view.releases.filter((r) => !r.ready).length;
+  const critical = view.matrix.reduce(
+    (n, row) => n + Object.values(row.cells).filter((c) => c === 'undeclared' || c === 'undeclared-may').length,
+    0
+  );
+
+  const reverify = (issueKey) => run('reverify', { issueKey, view: 'project' }, `${issueKey} re-verified and signed off.`);
+  const evidence = (releaseKey) =>
+    run('postEvidence', { releaseKey }, `Release evidence posted as a comment on ${releaseKey}.`);
+
+  const alertRows = view.suspects.map((s) => ({
+    key: s.key,
+    cells: [
+      { key: 'item', content: <Stack space="space.025"><IssueLink issueKey={s.key} /><Text size="small">{s.name}</Text></Stack> },
+      { key: 'kind', content: <KindLozenge kind={s.kind} /> },
+      { key: 'why', content: <Text>{s.reasons[s.reasons.length - 1].message}</Text> },
+      { key: 'since', content: <Text>{timeAgo(s.since)}</Text> },
+      {
+        key: 'action',
+        content: s.blocking ? (
+          <Text color="color.text.danger">Fix label first</Text>
+        ) : (
+          <Button isDisabled={busy} onClick={() => reverify(s.key)}>Re-verify</Button>
+        ),
+      },
+    ],
+  }));
+
+  const sampleTarget = view.sample?.demoTarget;
+
+  return (
+    <Stack space="space.300">
+      {header}
+      {messages}
+
+      {/* Status summary */}
+      <Inline space="space.200" shouldWrap alignBlock="center" spread="space-between">
+        <Inline space="space.200" shouldWrap alignBlock="center">
+          {blocked > 0 ? (
+            <Lozenge appearance="removed" isBold>{`${blocked} packaging run(s) blocked`}</Lozenge>
+          ) : (
+            <Lozenge appearance="success" isBold>All packaging runs ready</Lozenge>
+          )}
+          <Text>
+            <Strong>{view.suspects.length}</Strong> open alert(s) · <Strong>{critical}</Strong> label mismatch(es)
+          </Text>
+          <Text color="color.text.subtlest">
+            {Object.entries(view.counts).map(([k, n]) => `${n} ${KIND_TITLES[k].toLowerCase()}${n > 1 ? 's' : ''}`).join(' · ')}
+          </Text>
+        </Inline>
+        <Inline space="space.100" alignBlock="center">
+          {busy && <Spinner />}
+          <Button isDisabled={busy} onClick={() => run('rescanAll', {}, (r) => `Re-scan complete: ${r.changes} change(s) found in Jira.`)}>
+            Re-scan Jira
+          </Button>
+        </Inline>
+      </Inline>
+
+      <Tabs id="crumbtrail-tabs">
+        <TabList>
+          <Tab>Release gates</Tab>
+          <Tab>
+            <Inline space="space.050" alignBlock="center">
+              <Text>Alerts</Text>
+              <Badge appearance={view.suspects.length ? 'important' : 'default'}>{view.suspects.length}</Badge>
+            </Inline>
+          </Tab>
+          <Tab>Allergen matrix</Tab>
+          <Tab>Follow the crumbs</Tab>
+          <Tab>Activity</Tab>
+          <Tab>Guided demo</Tab>
+        </TabList>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            <Stack space="space.200">
+              {view.releases.length === 0 && <Text>No packaging runs are tracked yet.</Text>}
+              {view.releases.map((r) => (
+                <ReleaseCard key={r.key} release={r} busy={busy} onReverify={reverify} onEvidence={evidence} />
+              ))}
+            </Stack>
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            {alertRows.length === 0 ? (
+              <SectionMessage appearance="success" title="No open alerts">
+                <Text>Every tracked item is verified against its latest upstream data.</Text>
+              </SectionMessage>
+            ) : (
+              <DynamicTable
+                head={{
+                  cells: [
+                    { key: 'item', content: 'Item' },
+                    { key: 'kind', content: 'Kind' },
+                    { key: 'why', content: 'Why it needs review' },
+                    { key: 'since', content: 'Since' },
+                    { key: 'action', content: '' },
+                  ],
+                }}
+                rows={alertRows}
+              />
+            )}
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            <AllergenMatrix matrix={view.matrix} />
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            <TrailExplorer ingredients={view.ingredients} initialKey={sampleTarget} />
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            <Stack space="space.100">
+              {view.log.map((entry, i) => (
+                <Box key={i} xcss={cardStyle}>
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    <Lozenge appearance={entry.level === 'warning' ? 'moved' : entry.level === 'success' ? 'success' : 'default'}>
+                      {timeAgo(entry.at)}
+                    </Lozenge>
+                    {entry.issueKey && <IssueLink issueKey={entry.issueKey} />}
+                    <Text>{entry.text}</Text>
+                    {entry.actor && entry.actor !== 'system' && <User accountId={entry.actor} />}
+                  </Inline>
+                </Box>
+              ))}
+            </Stack>
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            {sampleTarget ? (
+              <Stack space="space.200">
+                <SectionMessage appearance="discovery" title="Scenario: a supplier quietly reformulates">
+                  <Text>{view.sample.story}</Text>
+                </SectionMessage>
+                <Text>
+                  <Strong>Option A — do it like a real user:</Strong> open <IssueLink issueKey={sampleTarget} /> and add the
+                  labels <Strong>contains-sesame</Strong> and <Strong>may-contain-peanut</Strong>. Crumbtrail's Jira
+                  trigger picks the edit up within seconds (press Re-scan Jira if you are impatient).
+                </Text>
+                <Text>
+                  <Strong>Option B — one click:</Strong> Crumbtrail edits the same labels for you.
+                </Text>
+                <ButtonGroup>
+                  <Button
+                    appearance="primary"
+                    isDisabled={busy}
+                    onClick={() =>
+                      run('applyDemoChange', {}, 'Supplier change applied. Check the Release gates and Alerts tabs.')
+                    }
+                  >
+                    Apply supplier change
+                  </Button>
+                  <Button
+                    appearance="subtle"
+                    isDisabled={busy}
+                    onClick={() => run('resetSample', {}, 'Sample factory reset: all packaging runs are green again.')}
+                  >
+                    Reset demo
+                  </Button>
+                </ButtonGroup>
+                <Text>
+                  Then: open a flagged label, click <Strong>Add missing declarations</Strong> (the artwork update),
+                  re-verify the affected items, and watch the packaging run turn <Strong>READY</Strong>.
+                </Text>
+              </Stack>
+            ) : (
+              <Text>The guided demo is available when the sample factory is loaded.</Text>
+            )}
+          </Box>
+        </TabPanel>
+      </Tabs>
+    </Stack>
+  );
+};
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
