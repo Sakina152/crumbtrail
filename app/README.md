@@ -52,6 +52,16 @@ Open **Rovo Chat** and choose the **Food Safety Auditor** agent. Try:
 
 The agent's five actions are standard `rovo:action` modules, so other agents can reuse them.
 
+### MCP server (optional)
+
+The same five read-only actions are exposed as MCP tools through the `rovo:mcp` module, so AI tools outside Jira can use them.
+
+1. A site admin turns the tools on: **admin.atlassian.com → Apps → Sites → your site → Connected apps → Crumbtrail → Tools**.
+2. In any MCP client, add the server `https://mcp.atlassian.com/forge/68676e6b-3224-478d-8a62-9fccd578c6bb`. For example, claude.ai → **Settings → Connectors → Add custom connector**.
+3. Sign in with Atlassian, pick your site and approve. Then ask: *"Using Crumbtrail, is packaging run 42 safe to ship?"*
+
+Every call runs with the signed-in user's Jira permissions.
+
 ---
 
 ## Using it with your own data
@@ -70,6 +80,7 @@ artwork, HACCP control or packaging run) and connect it to items upstream or dow
 | Reacts to label edits made anywhere in Jira | `trigger` on `avi:jira:updated:issue` (ignores its own edits) |
 | Trace graph, alerts, sign-off history, audit log | Forge KVS (`storage:app`) |
 | Food Safety Auditor agent with 5 reusable actions | `rovo:agent`, `action` |
+| The same actions as MCP tools for outside AI clients | `rovo:mcp` |
 
 - The **engine** (`src/lib/engine.js`) rolls allergens from ingredients to recipes to products, propagates
   "suspect" status downstream with a reason for each item, compares each product with its label, and computes
