@@ -95,6 +95,8 @@ artwork, HACCP control or packaging run) and connect it to items upstream or dow
 
 ```bash
 npm install
+# Build the Custom UI project page (required before every deploy)
+(cd static/dashboard && npm install && npm run build)
 forge deploy -e development
 forge install --site <your-site>.atlassian.net --product jira -e development
 ```
