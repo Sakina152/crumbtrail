@@ -24,21 +24,22 @@ There is nothing to configure: no API keys, no external services. All data stays
 
 ### Try the scenario
 
-4. Open **Guided demo** and click **Apply supplier change**. *Atlas Spice Co.* reformulated its harissa blend:
+4. In the left sidebar, open **Guided demo** and click **Apply supplier change**. *Atlas Spice Co.* reformulated its harissa blend:
    it now contains **sesame** and **may contain peanut**.
-   - **Release gates:** all three packaging runs are now **BLOCKED**, each with its reasons. Run #44 doesn't use
+   - **Overview:** the status turns red. All three packaging runs are now **BLOCKED**, and each release gate card lists its reasons. Run #44 doesn't use
      harissa at all, but it shares Line 2, so its allergen changeover control must be re-validated.
-   - **Impact map:** click *Harissa spice blend* to follow the crumbtrail across all five stages.
+   - **Impact flow:** click *Harissa spice blend* to light up its crumbtrail across all five stages. Click any item to open its details drawer.
    - **Allergen matrix:** red *Undeclared* cells are labels that no longer match their product (recall risk).
    - Every affected Jira work item also gets a `ct-suspect` label and an explanatory comment. Try the JQL
      `labels = ct-suspect`.
 5. **Do it the real way:** open the harissa ingredient work item and edit its labels by hand, e.g. remove
    `contains-sesame` or add `contains-peanut`. Crumbtrail's Jira trigger processes the change within seconds,
    and the Crumbtrail tab refreshes by itself.
-6. **Resolve it:** open a flagged *Label artwork* work item and its **Crumbtrail** panel (the hexagon button under
-   the title). Click **Add missing declarations** (the artwork update), then **Re-verify & sign off**. Re-verify the
-   remaining items from the panel or the Release gates tab until the run turns **READY**, then click
-   **Post release evidence to Jira** to post an audit table on the packaging run.
+6. **Resolve it:** on **Overview → Release gates**, click **Fix label** next to a blocker. In the drawer, click
+   **Add missing declarations** (the artwork update), then **Re-verify & sign off**. Re-verify the remaining items
+   (**Review** buttons) until the run turns **READY**, then click **Post release evidence to Jira** to post an audit
+   table on the packaging run. The same actions are in the **Crumbtrail** panel on every work item (the button
+   under the work item's title).
 7. **Replay any time:** *Guided demo → Reset demo* puts everything back to green.
 
 ### Rovo agent (optional; requires Rovo on the site)
@@ -64,7 +65,7 @@ artwork, HACCP control or packaging run) and connect it to items upstream or dow
 
 | Piece | Forge feature |
 |---|---|
-| Space page with release gates, impact map, matrix, alerts, activity, guided demo | `jira:projectPage` (UI Kit) |
+| Space page: overview and release gates, impact flow, what-if, alerts, matrix, activity, guided demo | `jira:projectPage` (Custom UI, React) |
 | Panel on every work item: trail, alerts, fix and sign-off actions | `jira:issuePanel` (UI Kit) |
 | Reacts to label edits made anywhere in Jira | `trigger` on `avi:jira:updated:issue` (ignores its own edits) |
 | Trace graph, alerts, sign-off history, audit log | Forge KVS (`storage:app`) |
