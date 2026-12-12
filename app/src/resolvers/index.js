@@ -52,6 +52,21 @@ const safe = (fn) => async (req) => {
   }
 };
 
+/**
+ * The work item an action targets: the issue the panel is open on, or (from the
+ * project page) an issue key in the payload, which must belong to the project
+ * in the current context.
+ */
+const targetIssue = (payload, context) => {
+  const ext = context.extension || {};
+  if (ext.issue?.key) return ext.issue.key;
+  const key = String(payload?.issueKey || '').toUpperCase();
+  if (!key || projectKeyOf(key) !== projectFromContext(context)) {
+    throw new Error('That item belongs to another project.');
+  }
+  return key;
+};
+
 const requireState = async (projectKey) => {
   const state = await loadState(projectKey);
   if (!state) throw new Error('Crumbtrail is not set up in this project yet.');
@@ -187,6 +202,17 @@ resolver.define(
   })
 );
 
+/** Details of one item for the project page's side drawer. */
+resolver.define(
+  'getNodeView',
+  safe(async ({ payload, context }) => {
+    const issueKey = targetIssue(payload, context);
+    const state = await requireState(projectKeyOf(issueKey));
+    if (!state.nodes[issueKey]) throw new Error(`${issueKey} is not tracked by Crumbtrail.`);
+    return { issueKey, ...buildIssueView(state, issueKey) };
+  })
+);
+
 // ---------------------------------------------------------------------------
 // Issue panel
 // ---------------------------------------------------------------------------
@@ -275,8 +301,7 @@ resolver.define(
   'reverify',
   safe(async ({ payload, context }) => {
     const projectKey = projectFromContext(context);
-    const issueKey = payload.issueKey || context.extension.issue?.key;
-    if (projectKeyOf(issueKey) !== projectKey) throw new Error('That item belongs to another project.');
+    const issueKey = targetIssue(payload, context);
     await assertCanEdit(projectKey);
     const state = await requireState(projectKey);
     // Make sure we judge the latest label data before signing off.
@@ -296,8 +321,8 @@ resolver.define(
  */
 resolver.define(
   'applyRequiredDeclarations',
-  safe(async ({ context }) => {
-    const issueKey = context.extension.issue.key;
+  safe(async ({ payload, context }) => {
+    const issueKey = targetIssue(payload, context);
     const projectKey = projectKeyOf(issueKey);
     await assertCanEdit(projectKey);
     const state = await requireState(projectKey);
@@ -306,11 +331,14 @@ resolver.define(
     const profiles = computeProfiles(state);
     const required = requiredForLabel(state, issueKey, profiles);
     const gaps = labelGaps(required, node.declared);
-    if (!hasBlockingGap(gaps)) return { issueKey, ...buildIssueView(state, issueKey) };
-    const add = labelsFromProfile({ contains: gaps.missingContains, may: gaps.missingMay });
-    await updateLabels(issueKey, { add }, 'app');
-    await syncIssues(state, [issueKey], context.accountId, 'app');
-    return { issueKey, ...buildIssueView(state, issueKey) };
+    if (hasBlockingGap(gaps)) {
+      const add = labelsFromProfile({ contains: gaps.missingContains, may: gaps.missingMay });
+      await updateLabels(issueKey, { add }, 'app');
+      await syncIssues(state, [issueKey], context.accountId, 'app');
+    }
+    return payload?.view === 'project'
+      ? { setUp: true, ...buildProjectView(state) }
+      : { issueKey, ...buildIssueView(state, issueKey) };
   })
 );
 

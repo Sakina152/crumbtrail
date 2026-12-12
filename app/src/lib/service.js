@@ -230,6 +230,7 @@ export const buildProjectView = (state) => {
     matrix,
     ingredients,
     mapNodes,
+    edges: state.edges.filter(([f, to]) => state.nodes[f] && state.nodes[to]),
     log: state.log.slice(0, 50),
     sample: state.sample,
   };

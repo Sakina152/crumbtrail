@@ -1,10 +1,9 @@
 modules:
   jira:projectPage:
     - key: crumbtrail-project-page
-      resource: main
+      resource: dashboard
       resolver:
         function: resolver
-      render: native
       title: Crumbtrail
       icon: resource:static;icon.svg
   jira:issuePanel:
@@ -159,12 +158,12 @@ modules:
     - key: rovo-simulate-change
       handler: index.simulateChange
 resources:
-  - key: main
-    path: src/frontend/index.jsx
+  - key: dashboard
+    path: static/dashboard/build
   - key: panel
     path: src/frontend/panel.jsx
   - key: static
-    path: static
+    path: static/icons
 permissions:
   scopes:
     - read:jira-work
