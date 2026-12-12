@@ -9,7 +9,7 @@
  *  - Activity      : audit log
  *  - Guided demo   : one-click supplier change for the sample factory
  */
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import ForgeReconciler, {
   Box,
   Stack,
@@ -252,6 +252,131 @@ const TrailExplorer = ({ ingredients, initialKey }) => {
 };
 
 // ---------------------------------------------------------------------------
+// Status tiles
+// ---------------------------------------------------------------------------
+
+const tileStyle = xcss({
+  padding: 'space.200',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'elevation.surface.sunken',
+  minWidth: '160px',
+});
+const tileDangerStyle = xcss({
+  padding: 'space.200',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'color.background.danger',
+  minWidth: '160px',
+});
+const tileWarnStyle = xcss({
+  padding: 'space.200',
+  borderRadius: 'border.radius.200',
+  backgroundColor: 'color.background.warning',
+  minWidth: '160px',
+});
+
+const Tile = ({ value, label, tone }) => (
+  <Box xcss={tone === 'danger' ? tileDangerStyle : tone === 'warning' ? tileWarnStyle : tileStyle}>
+    <Stack space="space.050">
+      <Heading size="xlarge">{String(value)}</Heading>
+      <Text>{label}</Text>
+    </Stack>
+  </Box>
+);
+
+// ---------------------------------------------------------------------------
+// Impact map: five columns from supplier to packaging line
+// ---------------------------------------------------------------------------
+
+const MAP_COLUMNS = [
+  { title: 'Ingredients', kinds: ['ingredient'] },
+  { title: 'Recipes', kinds: ['recipe'] },
+  { title: 'Products', kinds: ['product'] },
+  { title: 'Labels & HACCP', kinds: ['label', 'haccp'] },
+  { title: 'Packaging runs', kinds: ['release'] },
+];
+
+const columnStyle = xcss({ width: '19%', minWidth: '150px' });
+const nodeBase = { padding: 'space.100', borderRadius: 'border.radius.100', borderWidth: 'border.width', borderStyle: 'solid' };
+const nodeStyles = {
+  ok: xcss({ ...nodeBase, borderColor: 'color.border.success', backgroundColor: 'elevation.surface' }),
+  warn: xcss({ ...nodeBase, borderColor: 'color.border.warning', backgroundColor: 'color.background.warning' }),
+  danger: xcss({ ...nodeBase, borderColor: 'color.border.danger', backgroundColor: 'color.background.danger' }),
+  dim: xcss({ ...nodeBase, borderColor: 'color.border', backgroundColor: 'elevation.surface', opacity: '0.35' }),
+};
+
+const nodeTone = (n) => {
+  if (n.blocking || n.blocked) return 'danger';
+  if (n.suspect) return 'warn';
+  return 'ok';
+};
+
+const nodeBadge = (n) => {
+  if (n.blocking) return <Lozenge appearance="removed" isBold>Mismatch</Lozenge>;
+  if (n.blocked) return <Lozenge appearance="removed" isBold>Blocked</Lozenge>;
+  if (n.suspect) return <Lozenge appearance="moved">Review</Lozenge>;
+  if (n.kind === 'release') return <Lozenge appearance="success" isBold>Ready</Lozenge>;
+  return null;
+};
+
+const ImpactMap = ({ nodes, ingredients, selected, onSelect }) => {
+  const trail = new Set(selected ? [selected, ...(ingredients.find((i) => i.key === selected)?.trail || [])] : []);
+  return (
+    <Stack space="space.200">
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Text>
+          {selected
+            ? `Following the crumbs from ${selected}: ${trail.size - 1} downstream item(s). Click another ingredient, or `
+            : 'Click an ingredient to follow its crumbtrail all the way to the packaging line.'}
+        </Text>
+        {selected && (
+          <Button appearance="subtle" spacing="compact" onClick={() => onSelect(null)}>
+            show everything
+          </Button>
+        )}
+      </Inline>
+      <Inline space="space.150" alignBlock="start">
+        {MAP_COLUMNS.map((col) => (
+          <Box key={col.title} xcss={columnStyle}>
+            <Stack space="space.075">
+              <Heading size="xxsmall">{col.title}</Heading>
+              {nodes
+                .filter((n) => col.kinds.includes(n.kind))
+                .map((n) => {
+                  const dimmed = selected && !trail.has(n.key);
+                  if (n.kind === 'ingredient') {
+                    return (
+                      <Button
+                        key={n.key}
+                        shouldFitContainer
+                        appearance={selected === n.key ? 'primary' : n.suspect ? 'warning' : 'default'}
+                        onClick={() => onSelect(selected === n.key ? null : n.key)}
+                      >
+                        {n.short.split(' — ')[0]}
+                      </Button>
+                    );
+                  }
+                  return (
+                    <Box key={n.key} xcss={dimmed ? nodeStyles.dim : nodeStyles[nodeTone(n)]}>
+                      <Stack space="space.025">
+                        <Inline space="space.050" alignBlock="center" shouldWrap>
+                          <IssueLink issueKey={n.key} />
+                          {n.kind === 'haccp' && <Lozenge>HACCP</Lozenge>}
+                          {!dimmed && nodeBadge(n)}
+                        </Inline>
+                        <Text size="small">{n.short}</Text>
+                      </Stack>
+                    </Box>
+                  );
+                })}
+            </Stack>
+          </Box>
+        ))}
+      </Inline>
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
 // Main page
 // ---------------------------------------------------------------------------
 
@@ -260,9 +385,13 @@ const App = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [tab, setTab] = useState(0);
+  const [mapSelected, setMapSelected] = useState(null);
+  const busyRef = useRef(false);
 
   /** Call a resolver that returns the full project view, with busy/error handling. */
-  const run = useCallback(async (name, payload, successNotice) => {
+  const run = useCallback(async (name, payload, successNotice, goToTab) => {
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -272,16 +401,33 @@ const App = () => {
       else {
         setView(res);
         if (successNotice) setNotice(typeof successNotice === 'function' ? successNotice(res) : successNotice);
+        if (typeof goToTab === 'number') setTab(goToTab);
       }
     } catch (e) {
       setError(e.message || String(e));
     }
+    busyRef.current = false;
     setBusy(false);
   }, []);
 
   useEffect(() => {
     run('getProjectView');
   }, [run]);
+
+  // Quietly refresh every 15 seconds so edits made elsewhere in Jira (picked
+  // up by the trigger) appear without reloading the page.
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      if (busyRef.current) return;
+      try {
+        const res = await invoke('getProjectView');
+        if (res && !res.error && !busyRef.current) setView(res);
+      } catch (e) {
+        // ignore background refresh errors
+      }
+    }, 15000);
+    return () => clearInterval(timer);
+  }, []);
 
   if (!view && !error) {
     return (
@@ -391,21 +537,18 @@ const App = () => {
       {header}
       {messages}
 
-      {/* Status summary */}
-      <Inline space="space.200" shouldWrap alignBlock="center" spread="space-between">
-        <Inline space="space.200" shouldWrap alignBlock="center">
-          {blocked > 0 ? (
-            <Lozenge appearance="removed" isBold>{`${blocked} packaging run(s) blocked`}</Lozenge>
-          ) : (
-            <Lozenge appearance="success" isBold>All packaging runs ready</Lozenge>
-          )}
-          <Text>
-            <Strong>{view.suspects.length}</Strong> open alert(s) · <Strong>{critical}</Strong> label mismatch(es)
-          </Text>
-          <Text color="color.text.subtlest">
-            {Object.entries(view.counts).map(([k, n]) => `${n} ${KIND_TITLES[k].toLowerCase()}${n > 1 ? 's' : ''}`).join(' · ')}
-          </Text>
-        </Inline>
+      {/* Status tiles */}
+      <Inline space="space.200" shouldWrap alignBlock="stretch">
+        <Tile value={blocked} label={blocked === 1 ? 'packaging run blocked' : 'packaging runs blocked'} tone={blocked ? 'danger' : null} />
+        <Tile value={critical} label="label mismatches (recall risk)" tone={critical ? 'danger' : null} />
+        <Tile value={view.suspects.length} label="items to re-verify" tone={view.suspects.length ? 'warning' : null} />
+        <Tile value={view.mapNodes.length} label="items traced in Jira" />
+      </Inline>
+      <Inline space="space.100" alignBlock="center" spread="space-between" shouldWrap>
+        <Text color="color.text.subtlest">
+          {Object.entries(view.counts).map(([k, n]) => `${n} ${KIND_TITLES[k].toLowerCase()}${n > 1 ? 's' : ''}`).join(' · ')}
+          {' · updates automatically'}
+        </Text>
         <Inline space="space.100" alignBlock="center">
           {busy && <Spinner />}
           <Button isDisabled={busy} onClick={() => run('rescanAll', {}, (r) => `Re-scan complete: ${r.changes} change(s) found in Jira.`)}>
@@ -414,9 +557,10 @@ const App = () => {
         </Inline>
       </Inline>
 
-      <Tabs id="crumbtrail-tabs">
+      <Tabs id="crumbtrail-tabs" selected={tab} onChange={(index) => setTab(index)}>
         <TabList>
           <Tab>Release gates</Tab>
+          <Tab>Impact map</Tab>
           <Tab>
             <Inline space="space.050" alignBlock="center">
               <Text>Alerts</Text>
@@ -437,6 +581,17 @@ const App = () => {
                 <ReleaseCard key={r.key} release={r} busy={busy} onReverify={reverify} onEvidence={evidence} />
               ))}
             </Stack>
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            <ImpactMap
+              nodes={view.mapNodes}
+              ingredients={view.ingredients}
+              selected={mapSelected}
+              onSelect={setMapSelected}
+            />
           </Box>
         </TabPanel>
 
@@ -514,7 +669,7 @@ const App = () => {
                     appearance="primary"
                     isDisabled={busy}
                     onClick={() =>
-                      run('applyDemoChange', {}, 'Supplier change applied. Check the Release gates and Alerts tabs.')
+                      run('applyDemoChange', {}, 'Supplier change applied: Atlas Spice Co. now ships harissa with sesame and a peanut warning.', 0)
                     }
                   >
                     Apply supplier change
@@ -522,7 +677,7 @@ const App = () => {
                   <Button
                     appearance="subtle"
                     isDisabled={busy}
-                    onClick={() => run('resetSample', {}, 'Sample factory reset: all packaging runs are green again.')}
+                    onClick={() => run('resetSample', {}, 'Sample factory reset: all packaging runs are green again.', 0)}
                   >
                     Reset demo
                   </Button>

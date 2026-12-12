@@ -180,6 +180,27 @@ export const buildProjectView = (state) => {
       name: n.name,
       allergens: profiles[n.key],
       downstream: descendantsOf(state, n.key).length,
+      trail: descendantsOf(state, n.key),
+    }));
+
+  // Every node with its status, for the impact map. Names are shortened by
+  // removing the kind prefix ("Recipe: ", "Label artwork: ", "SKU 4001 — ").
+  const shortName = (name) =>
+    name
+      .replace(/^(Recipe|Label artwork):\s*/i, '')
+      .replace(/^SKU\s*\d+\s*[—-]\s*/i, '')
+      .replace(/\s*\((R-\d+|v\d+)\)$/i, '');
+  const releaseReady = Object.fromEntries(releases.map((r) => [r.key, r.ready]));
+  const mapNodes = Object.values(state.nodes)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((n) => ({
+      key: n.key,
+      kind: n.kind,
+      name: n.name,
+      short: shortName(n.name),
+      suspect: Boolean(state.suspects[n.key]),
+      blocking: n.kind === 'label' ? hasBlockingGap(gaps[n.key]) : false,
+      blocked: n.kind === 'release' ? !releaseReady[n.key] : false,
     }));
 
   const counts = {};
@@ -193,6 +214,7 @@ export const buildProjectView = (state) => {
     suspects: suspects.sort((a, b) => a.since.localeCompare(b.since)),
     matrix,
     ingredients,
+    mapNodes,
     log: state.log.slice(0, 50),
     sample: state.sample,
   };
