@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crumbtrail privacy policy and terms</title>
+<meta name="claude:search" content="Privacy policy and terms of service for Crumbtrail, a Forge app for Jira that traces ingredient allergen changes. A plain, formal policy page with sections on data handled, storage, retention and terms of use.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16171a);--ink:light-dark(#1d1e21,#ececee);--muted:light-dark(#5b5e66,#a4a7ae);--line:light-dark(#e3e4e7,#2c2e33);--accent:#e2741d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Inter",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:720px;margin:0 auto;padding:48px 20px 72px}
+header{border-bottom:3px solid var(--accent);padding-bottom:20px;margin-bottom:32px}
+h1{font-size:40px;line-height:1.05;margin:0 0 12px}
+h2{font-size:24px;line-height:1.2;margin:40px 0 8px;scroll-margin-top:24px}
+h3{font-size:18px;margin:24px 0 4px}
+p,li{color:var(--ink)}
+.meta{color:var(--muted);font-size:15px;margin:0}
+nav{display:flex;gap:20px;flex-wrap:wrap;margin-top:16px}
+a{color:var(--accent)}
+ul{padding-inline-start:22px}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:12px 0}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+@media(max-width:600px){h1{font-size:32px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Crumbtrail privacy policy and terms</h1>
+<p class="meta">Crumbtrail is a Forge app for Jira Cloud. Last updated 12 December 2026.</p>
+<nav><a href="#privacy">Privacy policy</a><a href="#terms">Terms of service</a></nav>
+</header>
+
+<h2 id="privacy">Privacy policy</h2>
+<p>Crumbtrail runs entirely on Atlassian Forge, inside your Atlassian Cloud site. It sends no data to servers operated by the developer or by any third party, and it has no external network access.</p>
+
+<h3>What the app handles</h3>
+<table>
+<tr><th>Data</th><th>Why</th><th>Where it lives</th></tr>
+<tr><td>Jira work item keys, summaries and labels of items you track</td><td>To build the trace graph and detect allergen changes</td><td>Read from Jira; a copy of keys, summaries and allergen labels is kept in Forge storage</td></tr>
+<tr><td>Atlassian account IDs</td><td>To record who re-verified an item and who made a change (sign-off history and activity log)</td><td>Forge storage for your site</td></tr>
+<tr><td>Comments and labels Crumbtrail adds to work items</td><td>To make alerts and sign-offs visible in Jira</td><td>Your Jira site</td></tr>
+</table>
+<p>Crumbtrail does not collect names, email addresses, passwords, payment details or analytics. Names and avatars shown in the app are displayed by Jira from account IDs and are not stored by Crumbtrail.</p>
+
+<h3>Storage and security</h3>
+<p>App data is stored in Atlassian's Forge storage, which Atlassian hosts and keeps separate for each installation. Only the app can access it. Crumbtrail checks Jira permissions before acting: changes made from the app require permission to browse and edit the space, and the Rovo agent answers only about spaces the asking user can browse.</p>
+
+<h3>Retention and deletion</h3>
+<p>Data is kept while the app is installed. The activity log is capped to the most recent entries. Uninstalling the app removes its Forge storage data under Atlassian's Forge data retention rules. Comments and labels added to Jira work items remain in Jira and can be deleted there like any other content.</p>
+
+<h3>AI features</h3>
+<p>The optional Food Safety Auditor agent runs in Atlassian Rovo. Questions and answers are processed by Rovo under Atlassian's terms. The agent's actions are read-only and return data only from your site.</p>
+
+<h3>Changes and contact</h3>
+<p>This policy may be updated as the app changes; the date above shows the latest version. For questions, use the support contact listed with the app's installation link.</p>
+
+<h2 id="terms">Terms of service</h2>
+<ul>
+<li>Crumbtrail is provided free of charge, "as is", without warranty of any kind, express or implied.</li>
+<li>Crumbtrail is a decision-support tool. It does not replace your food safety management system, HACCP plan, regulatory obligations or the judgement of qualified people. You remain responsible for the accuracy of your data and for every release decision.</li>
+<li>Sample data ("Sunrise Foods" and its suppliers) is fictional and for demonstration only.</li>
+<li>To the maximum extent permitted by law, the developer is not liable for any loss or damage arising from use of the app.</li>
+<li>Your use of Atlassian products remains governed by your agreements with Atlassian.</li>
+<li>These terms may change; continued use after a change means you accept the updated terms.</li>
+</ul>
+
+<footer>Crumbtrail is an independent app built on Atlassian Forge. It is not made or endorsed by Atlassian.</footer>
+</main>
+</body>
+</html>
