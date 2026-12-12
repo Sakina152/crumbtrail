@@ -17,7 +17,7 @@ import {
   reverify,
   wouldCreateCycle,
 } from '../lib/engine';
-import { syncIssues, unflagVerified, buildProjectView, buildIssueView, buildTrail } from '../lib/service';
+import { syncIssues, unflagVerified, buildProjectView, buildIssueView, buildTrail, simulateIngredientChange } from '../lib/service';
 import { loadSampleFactory, applyDemoChange, resetSample } from '../lib/sample';
 import {
   assertCanEdit,
@@ -128,6 +128,15 @@ resolver.define(
     const state = await requireState(projectFromContext(context));
     if (!state.nodes[payload.rootKey]) throw new Error('Unknown item.');
     return buildTrail(state, payload.rootKey);
+  })
+);
+
+/** What-if simulation for the project page (read-only). */
+resolver.define(
+  'simulate',
+  safe(async ({ payload, context }) => {
+    const state = await requireState(projectFromContext(context));
+    return simulateIngredientChange(state, payload.ingredientKey, payload.allergen, payload.mode);
   })
 );
 

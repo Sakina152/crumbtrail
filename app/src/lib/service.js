@@ -2,7 +2,7 @@
  * Service layer: glues the pure engine to Jira and storage.
  * Used by the UI resolvers, the Jira trigger and (later) Rovo actions.
  */
-import { profileFromLabels, labelGaps, hasBlockingGap, nameList, ALLERGENS } from './allergens';
+import { profileFromLabels, labelGaps, hasBlockingGap, nameList, ALLERGENS, normalise } from './allergens';
 import {
   KIND_INFO,
   DECLARING_KINDS,
@@ -279,4 +279,56 @@ export const describeGaps = (state, labelKey) => {
   if (g.missingContains.length) parts.push(`undeclared: ${nameList(g.missingContains)}`);
   if (g.missingMay.length) parts.push(`missing precautionary: ${nameList(g.missingMay)}`);
   return parts.join('; ') || 'label matches product';
+};
+
+/**
+ * What-if: simulate an ingredient gaining (or losing) an allergen on a deep
+ * COPY of the state. Nothing is saved and nothing in Jira changes.
+ * mode: 'contains' (default) | 'may' | 'remove'
+ */
+export const simulateIngredientChange = (state, ingredientKey, rawAllergen, rawMode) => {
+  const node = state.nodes[ingredientKey];
+  if (!node || node.kind !== 'ingredient') throw new Error('Pick a tracked ingredient.');
+  const allergen = String(rawAllergen || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/^tree-nut$/, 'tree-nuts');
+  if (!ALLERGENS.includes(allergen)) throw new Error(`Unknown allergen "${rawAllergen}". Use one of: ${ALLERGENS.join(', ')}.`);
+  const mode = ['contains', 'may', 'remove'].includes(String(rawMode).toLowerCase()) ? String(rawMode).toLowerCase() : 'contains';
+
+  const copy = JSON.parse(JSON.stringify(state));
+  const current = copy.nodes[ingredientKey].declared || { contains: [], may: [] };
+  const next =
+    mode === 'remove'
+      ? { contains: current.contains.filter((a) => a !== allergen), may: current.may.filter((a) => a !== allergen) }
+      : mode === 'may'
+      ? { contains: current.contains, may: [...current.may, allergen] }
+      : { contains: [...current.contains, allergen], may: current.may };
+
+  const beforeProfiles = computeProfiles(copy);
+  const beforeGaps = computeLabelGaps(copy, beforeProfiles);
+  const beforeReleases = allReleaseStatuses(copy, beforeProfiles, beforeGaps);
+  const result = applyDeclaredChange(copy, ingredientKey, normalise(next), 'simulation');
+  const base = { ingredient: { key: node.key, name: node.name }, allergen, mode };
+  if (!result) return { ...base, noChange: true };
+
+  const afterProfiles = computeProfiles(copy);
+  const afterGaps = computeLabelGaps(copy, afterProfiles);
+  const afterReleases = allReleaseStatuses(copy, afterProfiles, afterGaps);
+  const gapCount = (g) => (g ? g.missingContains.length + g.missingMay.length : 0);
+
+  return {
+    ...base,
+    noChange: false,
+    change: result.changeText,
+    reverify: result.newlySuspect.map((k) => ({ key: k, kind: copy.nodes[k].kind, name: copy.nodes[k].name })),
+    labels: Object.entries(afterGaps)
+      .filter(([k, g]) => gapCount(g) > gapCount(beforeGaps[k]))
+      .map(([k, g]) => ({
+        key: k,
+        name: copy.nodes[k].name,
+        add: [...g.missingContains, ...g.missingMay.map((a) => `may contain ${a}`)],
+      })),
+    blockedRuns: afterReleases
+      .filter((r) => !r.ready && beforeReleases.find((b) => b.key === r.key)?.ready)
+      .map((r) => ({ key: r.key, name: r.name })),
+    totalDownstream: descendantsOf(copy, ingredientKey).length,
+  };
 };

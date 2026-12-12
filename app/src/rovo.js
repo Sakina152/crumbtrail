@@ -11,16 +11,9 @@
  */
 import api, { route } from '@forge/api';
 import { loadState, listProjects, projectKeyOf } from './lib/store';
-import {
-  KIND_INFO,
-  computeProfiles,
-  computeLabelGaps,
-  allReleaseStatuses,
-  applyDeclaredChange,
-  descendantsOf,
-} from './lib/engine';
-import { buildIssueView } from './lib/service';
-import { ALLERGENS, nameList, normalise } from './lib/allergens';
+import { KIND_INFO, computeProfiles, computeLabelGaps, allReleaseStatuses } from './lib/engine';
+import { buildIssueView, simulateIngredientChange } from './lib/service';
+import { nameList } from './lib/allergens';
 
 /** Work out which project the user means: explicit input, current issue, or the only/first set-up project. */
 const resolveProject = async (payload) => {
@@ -200,42 +193,21 @@ export const simulateChange = async (payload) => {
   const { state } = loaded;
   const node = findNode(state, payload.ingredient, 'ingredient');
   if (!node) return { error: `No ingredient matching "${payload.ingredient}".` };
-  const allergen = String(payload.allergen || '').toLowerCase().trim().replace(/\s+/g, '-').replace(/^tree-nut$/, 'tree-nuts');
-  if (!ALLERGENS.includes(allergen)) {
-    return { error: `Unknown allergen "${payload.allergen}". Use one of: ${ALLERGENS.join(', ')}.` };
+  let sim;
+  try {
+    sim = simulateIngredientChange(state, node.key, payload.allergen, payload.mode);
+  } catch (err) {
+    return { error: err.message };
   }
-  const mode = String(payload.mode || 'contains').toLowerCase();
-  const copy = JSON.parse(JSON.stringify(state));
-  const current = copy.nodes[node.key].declared;
-  const next =
-    mode === 'remove'
-      ? { contains: current.contains.filter((a) => a !== allergen), may: current.may.filter((a) => a !== allergen) }
-      : mode === 'may'
-      ? { contains: current.contains, may: [...current.may, allergen] }
-      : { contains: [...current.contains, allergen], may: current.may };
-
-  const beforeProfiles = computeProfiles(copy);
-  const beforeReleases = allReleaseStatuses(copy, beforeProfiles, computeLabelGaps(copy, beforeProfiles));
-  const result = applyDeclaredChange(copy, node.key, normalise(next), 'simulation');
-  if (!result) return { ingredient: `${node.key} ${node.name}`, outcome: 'No change: the ingredient already has that allergen status.' };
-  const afterProfiles = computeProfiles(copy);
-  const afterGaps = computeLabelGaps(copy, afterProfiles);
-  const afterReleases = allReleaseStatuses(copy, afterProfiles, afterGaps);
-
-  const labelsNeedingUpdate = Object.entries(afterGaps)
-    .filter(([, g]) => g.missingContains.length || g.missingMay.length)
-    .map(([k, g]) => `${k} ${copy.nodes[k].name}: add ${[...g.missingContains, ...g.missingMay.map((a) => `may contain ${a}`)].join(', ')}`);
-
+  if (sim.noChange) return { ingredient: `${node.key} ${node.name}`, outcome: 'No change: the ingredient already has that allergen status.' };
   return {
     simulation: true,
     note: 'This is a what-if analysis on a copy of the data. Nothing was changed.',
     ingredient: `${node.key} ${node.name}`,
-    change: result.changeText,
-    itemsNeedingReverification: result.newlySuspect.map((k) => `${k} ${KIND_INFO[copy.nodes[k].kind].title}: ${copy.nodes[k].name}`),
-    labelsNeedingUpdate,
-    packagingRunsThatWouldBeBlocked: afterReleases
-      .filter((r) => !r.ready && beforeReleases.find((b) => b.key === r.key)?.ready)
-      .map((r) => `${r.key} ${r.name}`),
-    totalDownstreamItems: descendantsOf(copy, node.key).length,
+    change: sim.change,
+    itemsNeedingReverification: sim.reverify.map((i) => `${i.key} ${KIND_INFO[i.kind].title}: ${i.name}`),
+    labelsNeedingUpdate: sim.labels.map((l) => `${l.key} ${l.name}: add ${l.add.join(', ')}`),
+    packagingRunsThatWouldBeBlocked: sim.blockedRuns.map((r) => `${r.key} ${r.name}`),
+    totalDownstreamItems: sim.totalDownstream,
   };
 };

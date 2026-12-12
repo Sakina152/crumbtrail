@@ -33,6 +33,7 @@ import ForgeReconciler, {
   List,
   ListItem,
   Tooltip,
+  Label,
   xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -47,7 +48,6 @@ import {
   cardStyle,
   dangerCardStyle,
   okCardStyle,
-  indentStyles,
   timeAgo,
 } from './common';
 
@@ -195,63 +195,6 @@ const AllergenMatrix = ({ matrix }) => {
 };
 
 // ---------------------------------------------------------------------------
-// Follow the crumbs (trail explorer)
-// ---------------------------------------------------------------------------
-
-/** Flatten the nested trail tree into indented rows. */
-const flattenTrail = (node, out = []) => {
-  out.push(node);
-  (node.children || []).forEach((c) => flattenTrail(c, out));
-  return out;
-};
-
-const TrailExplorer = ({ ingredients, initialKey }) => {
-  const [selected, setSelected] = useState(initialKey || null);
-  const [trail, setTrail] = useState(null);
-  const [error, setError] = useState(null);
-
-  useEffect(() => {
-    if (!selected) return;
-    setTrail(null);
-    invoke('getTrail', { rootKey: selected }).then((res) => {
-      if (res?.error) setError(res.error);
-      else setTrail(res);
-    });
-  }, [selected]);
-
-  const options = ingredients.map((i) => ({ label: `${i.key} · ${i.name}`, value: i.key }));
-  return (
-    <Stack space="space.200">
-      <Text>Pick an ingredient to see everything it reaches, all the way to the packaging line.</Text>
-      <Select
-        options={options}
-        value={options.find((o) => o.value === selected)}
-        onChange={(opt) => setSelected(opt?.value)}
-        placeholder="Choose an ingredient…"
-      />
-      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
-      {selected && !trail && !error && <Spinner />}
-      {trail && (
-        <Stack space="space.075">
-          {flattenTrail(trail).map((n, i) => (
-            <Box key={`${n.key}-${i}`} xcss={indentStyles[Math.min(n.depth, 5)]}>
-              <Inline space="space.100" alignBlock="center" shouldWrap>
-                <Text>{n.depth === 0 ? '●' : '└'}</Text>
-                <IssueLink issueKey={n.key} />
-                <KindLozenge kind={n.kind} />
-                <Text>{n.name}</Text>
-                <ItemStatus item={n} />
-                {n.kind !== 'label' && <AllergenTags profile={n.allergens} emptyText="" />}
-              </Inline>
-            </Box>
-          ))}
-        </Stack>
-      )}
-    </Stack>
-  );
-};
-
-// ---------------------------------------------------------------------------
 // Status tiles
 // ---------------------------------------------------------------------------
 
@@ -372,6 +315,125 @@ const ImpactMap = ({ nodes, ingredients, selected, onSelect }) => {
           </Box>
         ))}
       </Inline>
+    </Stack>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// What-if simulator (read-only)
+// ---------------------------------------------------------------------------
+
+const MODE_OPTIONS = [
+  { label: 'now CONTAINS it', value: 'contains' },
+  { label: 'now MAY CONTAIN it', value: 'may' },
+  { label: 'no longer contains it', value: 'remove' },
+];
+
+const WhatIf = ({ ingredients }) => {
+  const [ingredient, setIngredient] = useState(null);
+  const [allergen, setAllergen] = useState(null);
+  const [mode, setMode] = useState(MODE_OPTIONS[0]);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+  const [running, setRunning] = useState(false);
+
+  const ingredientOptions = ingredients.map((i) => ({ label: i.name, value: i.key }));
+  const allergenOptions = ALLERGENS.map((a) => ({ label: ALLERGEN_NAMES[a], value: a }));
+
+  const simulate = async () => {
+    setRunning(true);
+    setError(null);
+    setResult(null);
+    const res = await invoke('simulate', { ingredientKey: ingredient.value, allergen: allergen.value, mode: mode.value });
+    if (res?.error) setError(res.error);
+    else setResult(res);
+    setRunning(false);
+  };
+
+  return (
+    <Stack space="space.200">
+      <Text>
+        A supplier sends a new specification. Before you accept it, see exactly what it would touch.{' '}
+        <Strong>Nothing is changed</Strong>: this runs on a copy of your trace graph.
+      </Text>
+      <Inline space="space.150" alignBlock="end" shouldWrap>
+        <Box xcss={xcss({ minWidth: '260px' })}>
+          <Stack space="space.050">
+            <Label labelFor="wi-ingredient">If this ingredient…</Label>
+            <Select id="wi-ingredient" options={ingredientOptions} value={ingredient} onChange={setIngredient} placeholder="Choose ingredient" />
+          </Stack>
+        </Box>
+        <Box xcss={xcss({ minWidth: '200px' })}>
+          <Stack space="space.050">
+            <Label labelFor="wi-mode">…</Label>
+            <Select id="wi-mode" options={MODE_OPTIONS} value={mode} onChange={setMode} />
+          </Stack>
+        </Box>
+        <Box xcss={xcss({ minWidth: '160px' })}>
+          <Stack space="space.050">
+            <Label labelFor="wi-allergen">allergen</Label>
+            <Select id="wi-allergen" options={allergenOptions} value={allergen} onChange={setAllergen} placeholder="e.g. Peanut" />
+          </Stack>
+        </Box>
+        <Button appearance="primary" isDisabled={!ingredient || !allergen || running} onClick={simulate}>
+          {running ? 'Simulating…' : 'Simulate'}
+        </Button>
+      </Inline>
+      {error && <SectionMessage appearance="error"><Text>{error}</Text></SectionMessage>}
+      {result && result.noChange && (
+        <SectionMessage appearance="information"><Text>No change: the ingredient already has that allergen status.</Text></SectionMessage>
+      )}
+      {result && !result.noChange && (
+        <Stack space="space.200">
+          <SectionMessage
+            appearance={result.blockedRuns.length || result.labels.length ? 'warning' : 'success'}
+            title={`${result.ingredient.name}: ${result.change}`}
+          >
+            <Text>
+              {`${result.reverify.length} item(s) would need re-verification, ${result.labels.length} label(s) would need new artwork and ${result.blockedRuns.length} packaging run(s) would be blocked.`}
+            </Text>
+          </SectionMessage>
+          {result.blockedRuns.length > 0 && (
+            <Stack space="space.075">
+              <Heading size="xxsmall">Packaging runs that would be blocked</Heading>
+              {result.blockedRuns.map((r) => (
+                <Box key={r.key} xcss={dangerCardStyle}>
+                  <Inline space="space.100" alignBlock="center"><IssueLink issueKey={r.key} /><Text>{r.name}</Text></Inline>
+                </Box>
+              ))}
+            </Stack>
+          )}
+          {result.labels.length > 0 && (
+            <Stack space="space.075">
+              <Heading size="xxsmall">Label artwork that would need updating</Heading>
+              {result.labels.map((l) => (
+                <Box key={l.key} xcss={cardStyle}>
+                  <Inline space="space.100" alignBlock="center" shouldWrap>
+                    <IssueLink issueKey={l.key} />
+                    <Text>{l.name}</Text>
+                    <Lozenge appearance="removed">{`add: ${l.add.join(', ')}`}</Lozenge>
+                  </Inline>
+                </Box>
+              ))}
+            </Stack>
+          )}
+          {result.reverify.length > 0 && (
+            <Stack space="space.075">
+              <Heading size="xxsmall">Items that would need re-verification</Heading>
+              <Inline space="space.100" shouldWrap>
+                {result.reverify.map((i) => (
+                  <Box key={i.key} xcss={cardStyle}>
+                    <Inline space="space.050" alignBlock="center">
+                      <IssueLink issueKey={i.key} />
+                      <KindLozenge kind={i.kind} />
+                    </Inline>
+                  </Box>
+                ))}
+              </Inline>
+            </Stack>
+          )}
+        </Stack>
+      )}
     </Stack>
   );
 };
@@ -561,6 +623,7 @@ const App = () => {
         <TabList>
           <Tab>Release gates</Tab>
           <Tab>Impact map</Tab>
+          <Tab>What if?</Tab>
           <Tab>
             <Inline space="space.050" alignBlock="center">
               <Text>Alerts</Text>
@@ -568,7 +631,6 @@ const App = () => {
             </Inline>
           </Tab>
           <Tab>Allergen matrix</Tab>
-          <Tab>Follow the crumbs</Tab>
           <Tab>Activity</Tab>
           <Tab>Guided demo</Tab>
         </TabList>
@@ -592,6 +654,12 @@ const App = () => {
               selected={mapSelected}
               onSelect={setMapSelected}
             />
+          </Box>
+        </TabPanel>
+
+        <TabPanel>
+          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
+            <WhatIf ingredients={view.ingredients} />
           </Box>
         </TabPanel>
 
@@ -624,11 +692,6 @@ const App = () => {
           </Box>
         </TabPanel>
 
-        <TabPanel>
-          <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
-            <TrailExplorer ingredients={view.ingredients} initialKey={sampleTarget} />
-          </Box>
-        </TabPanel>
 
         <TabPanel>
           <Box xcss={xcss({ paddingBlock: 'space.200', width: '100%' })}>
