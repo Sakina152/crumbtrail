@@ -118,7 +118,7 @@ const ReleaseCard = ({ release, busy, onReverify, onEvidence }) => (
       )}
       {release.ready && (
         <Inline>
-          <Button appearance="subtle" isDisabled={busy} onClick={() => onEvidence(release.key)}>
+          <Button isDisabled={busy} onClick={() => onEvidence(release.key)}>
             Post release evidence to Jira
           </Button>
         </Inline>
@@ -301,7 +301,7 @@ const nodeStyles = {
   ok: xcss({ ...nodeBase, borderColor: 'color.border.success', backgroundColor: 'elevation.surface' }),
   warn: xcss({ ...nodeBase, borderColor: 'color.border.warning', backgroundColor: 'color.background.warning' }),
   danger: xcss({ ...nodeBase, borderColor: 'color.border.danger', backgroundColor: 'color.background.danger' }),
-  dim: xcss({ ...nodeBase, borderColor: 'color.border', backgroundColor: 'elevation.surface', opacity: '0.35' }),
+  dim: xcss({ ...nodeBase, borderColor: 'color.border.disabled', backgroundColor: 'color.background.disabled' }),
 };
 
 const nodeTone = (n) => {
@@ -363,7 +363,7 @@ const ImpactMap = ({ nodes, ingredients, selected, onSelect }) => {
                           {n.kind === 'haccp' && <Lozenge>HACCP</Lozenge>}
                           {!dimmed && nodeBadge(n)}
                         </Inline>
-                        <Text size="small">{n.short}</Text>
+                        <Text size="small" color={dimmed ? 'color.text.disabled' : 'color.text'}>{n.short}</Text>
                       </Stack>
                     </Box>
                   );
@@ -440,9 +440,9 @@ const App = () => {
   const header = (
     <Box xcss={heroStyle}>
       <Stack space="space.100">
-        <Heading size="large">Crumbtrail</Heading>
+        <Heading size="medium">Every recall leaves a crumbtrail.</Heading>
         <Text>
-          Every recall leaves a crumbtrail. Crumbtrail follows each ingredient change to every recipe, product,
+          Crumbtrail follows each ingredient change to every recipe, product,
           label and packaging run — <Strong>before it ships</Strong>.
         </Text>
       </Stack>

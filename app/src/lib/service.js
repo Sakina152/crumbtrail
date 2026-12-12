@@ -15,6 +15,7 @@ import {
   parentsOf,
   descendantsOf,
   requiredForLabel,
+  releaseScope,
 } from './engine';
 import { saveState } from './store';
 import {
@@ -131,6 +132,20 @@ const nodeSummary = (state, key, profiles, gaps) => {
   };
 };
 
+/**
+ * Downstream items of a node PLUS any packaging run whose scope touches one of
+ * them — e.g. a run that shares a production line (HACCP control) with an
+ * affected recipe, even though it doesn't use the ingredient itself.
+ */
+const trailWithRuns = (state, key) => {
+  const trail = new Set(descendantsOf(state, key));
+  for (const n of Object.values(state.nodes)) {
+    if (n.kind !== 'release' || trail.has(n.key)) continue;
+    if (releaseScope(state, n.key).some((k) => trail.has(k))) trail.add(n.key);
+  }
+  return [...trail];
+};
+
 /** Everything the project page needs, in one payload. */
 export const buildProjectView = (state) => {
   const profiles = computeProfiles(state);
@@ -180,7 +195,7 @@ export const buildProjectView = (state) => {
       name: n.name,
       allergens: profiles[n.key],
       downstream: descendantsOf(state, n.key).length,
-      trail: descendantsOf(state, n.key),
+      trail: trailWithRuns(state, n.key),
     }));
 
   // Every node with its status, for the impact map. Names are shortened by
