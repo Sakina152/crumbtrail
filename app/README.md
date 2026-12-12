@@ -1,39 +1,88 @@
-# Forge Hello World
+# Crumbtrail
 
-This project contains a Forge app written in Javascript that displays `Hello World!` in a Jira project page. 
+**Every recall leaves a crumbtrail. Crumbtrail follows it before it ships.**
 
-See [developer.atlassian.com/platform/forge/](https://developer.atlassian.com/platform/forge) for documentation and tutorials explaining Forge.
+Crumbtrail is a Forge app for Jira, built for food manufacturers. A supplier changes one ingredient, and Crumbtrail
+traces the change through every recipe, product (SKU), label artwork, HACCP allergen-changeover control and
+packaging run. It flags everything that now needs review, catches labels that no longer declare what the product
+contains, and blocks the packaging run until each item has been re-verified.
 
-## Requirements
+Category: **Apps for Specialized Industries** (food manufacturing).
 
-See [Set up Forge](https://developer.atlassian.com/platform/forge/set-up-forge/) for instructions to get set up.
+---
 
-## Quick start
-- Install dependecies
-```
+## Setup for judges (about 2 minutes)
+
+There is nothing to configure: no API keys, no external services. All data stays in your Jira site.
+
+1. **Install** the app with the installation link (Jira).
+2. Open any **Jira space** (company- or team-managed). Open the **Crumbtrail** tab in the space's top navigation.
+   If you don't see it, click **+** at the end of the tabs and add *Crumbtrail*.
+3. Click **Load sample factory**. Crumbtrail creates ~32 ordinary Jira work items for "Sunrise Foods", a
+   fictional dips and bakery plant, and links them. All three packaging runs start **READY TO SHIP**.
+   *Tip: use an empty or test space; the sample items are real work items.*
+
+### Try the scenario
+
+4. Open **Guided demo** and click **Apply supplier change**. *Atlas Spice Co.* reformulated its harissa blend:
+   it now contains **sesame** and **may contain peanut**.
+   - **Release gates:** all three packaging runs are now **BLOCKED**, each with its reasons. Run #44 doesn't use
+     harissa at all, but it shares Line 2, so its allergen changeover control must be re-validated.
+   - **Impact map:** click *Harissa spice blend* to follow the crumbtrail across all five stages.
+   - **Allergen matrix:** red *Undeclared* cells are labels that no longer match their product (recall risk).
+   - Every affected Jira work item also gets a `ct-suspect` label and an explanatory comment. Try the JQL
+     `labels = ct-suspect`.
+5. **Do it the real way:** open the harissa ingredient work item and edit its labels by hand, e.g. remove
+   `contains-sesame` or add `contains-peanut`. Crumbtrail's Jira trigger processes the change within seconds,
+   and the Crumbtrail tab refreshes by itself.
+6. **Resolve it:** open a flagged *Label artwork* work item and its **Crumbtrail** panel (the hexagon button under
+   the title). Click **Add missing declarations** (the artwork update), then **Re-verify & sign off**. Re-verify the
+   remaining items from the panel or the Release gates tab until the run turns **READY**, then click
+   **Post release evidence to Jira** to post an audit table on the packaging run.
+7. **Replay any time:** *Guided demo → Reset demo* puts everything back to green.
+
+### Rovo agent (optional; requires Rovo on the site)
+
+Open **Rovo Chat** and choose the **Food Safety Auditor** agent. Try:
+- *Is packaging run 42 safe to ship?*
+- *What needs re-verification right now?*
+- *What would happen if the harissa spice blend added peanut?* (a what-if simulation; it changes nothing)
+- *Which products contain sesame, and do their labels declare it?*
+
+The agent's five actions are standard `rovo:action` modules, so other agents can reuse them.
+
+---
+
+## Using it with your own data
+
+Allergens are plain Jira labels: `contains-<allergen>` and `may-contain-<allergen>`, using the nine major
+allergens (milk, egg, fish, shellfish, tree-nuts, peanut, wheat, soy, sesame).
+Open any work item, open the **Crumbtrail** panel, choose what the item is (ingredient, recipe, product, label
+artwork, HACCP control or packaging run) and connect it to items upstream or downstream.
+
+## How it works
+
+| Piece | Forge feature |
+|---|---|
+| Space page with release gates, impact map, matrix, alerts, activity, guided demo | `jira:projectPage` (UI Kit) |
+| Panel on every work item: trail, alerts, fix and sign-off actions | `jira:issuePanel` (UI Kit) |
+| Reacts to label edits made anywhere in Jira | `trigger` on `avi:jira:updated:issue` (ignores its own edits) |
+| Trace graph, alerts, sign-off history, audit log | Forge KVS (`storage:app`) |
+| Food Safety Auditor agent with 5 reusable actions | `rovo:agent`, `action` |
+
+- The **engine** (`src/lib/engine.js`) rolls allergens from ingredients to recipes to products, propagates
+  "suspect" status downstream with a reason for each item, compares each product with its label, and computes
+  each packaging run's gate (products, their whole upstream chain, labels and shared HACCP lines).
+- Processing is **idempotent**: Crumbtrail compares each item with a stored snapshot instead of relying on the
+  changelog, so a missed or duplicate event never corrupts the state. **Re-scan Jira** reconciles everything,
+  e.g. after a CSV import, which doesn't fire triggers.
+- **Security:** UI-driven writes check that the user can browse and edit the space. Work items are created as
+  the user. Rovo actions only answer for spaces the asking user can browse, and they are read-only.
+
+## Development
+
+```bash
 npm install
+forge deploy -e development
+forge install --site <your-site>.atlassian.net --product jira -e development
 ```
-- Modify your app frontend by editing the `src/frontend/index.jsx` file.
-
-- Modify your app backend by editing the `src/resolvers/index.js` file to define resolver functions. See [Forge resolvers](https://developer.atlassian.com/platform/forge/runtime-reference/custom-ui-resolver/) for documentation on resolver functions.
-
-- Build and deploy your app by running:
-```
-forge deploy
-```
-
-- Install your app in an Atlassian site by running:
-```
-forge install
-```
-
-- Develop your app by running `forge tunnel` to proxy invocations locally:
-```
-forge tunnel
-```
-
-### Notes
-- Use the `forge deploy` command when you want to persist code changes.
-- Use the `forge install` command when you want to install the app on a new site.
-- Once the app is installed on a site, the site picks up the new app changes you deploy without needing to rerun the install command.
-
