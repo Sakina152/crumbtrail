@@ -49,6 +49,15 @@ modules:
         - list-open-alerts
         - get-allergen-matrix
         - simulate-change
+  rovo:mcp:
+    - key: crumbtrail-mcp
+      name: Crumbtrail Food Safety
+      tools:
+        - get-release-status
+        - get-item-trail
+        - list-open-alerts
+        - get-allergen-matrix
+        - simulate-change
   action:
     - key: get-release-status
       name: Get packaging run status
@@ -176,3 +185,12 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/68676e6b-3224-478d-8a62-9fccd578c6bb
+  rovo:
+    tag: crumb
+    description: Food allergen change control - release gates, label checks, impact trails and what-if
+    keywords:
+      - allergens
+      - food-safety
+      - haccp
+      - labels
+      - recall
