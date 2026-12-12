@@ -229,7 +229,7 @@ export const Flow = ({ nodes, edges, ingredients, selected, onSelect }) => {
                 </text>
               )}
               <text className="n" x="10" y="35">
-                {clip(n.kind === 'ingredient' ? n.short.split(' — ')[0] : n.kind === 'release' ? shortName(n.name) : n.short)}
+                {clip(n.kind === 'ingredient' ? n.short.split(' — ')[0] : n.kind === 'release' ? shortName(n.name).replace(/,.*$/, '') : n.short)}
               </text>
             </g>
           );
