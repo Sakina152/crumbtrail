@@ -2,6 +2,8 @@
 
 **Every recall leaves a crumbtrail. Crumbtrail follows it before it ships.**
 
+![Crumbtrail overview](docs/brand/crumbtrail-overview.png)
+
 Crumbtrail is an Atlassian Forge app for Jira that traces one supplier ingredient change through every recipe,
 product, label artwork, HACCP control and packaging run, and blocks the line until every affected item is re-verified.
 
